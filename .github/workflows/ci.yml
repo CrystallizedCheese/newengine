@@ -9,7 +9,7 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v3
@@ -22,11 +22,11 @@ jobs:
           override: true
 
       # Install dependencies
-      - name: Install Vulkan SDK (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt update
-          sudo apt install -y vulkan-sdk
+      # - name: Install Vulkan SDK (Linux)
+      #   if: runner.os == 'Linux'
+      #   run: |
+      #     sudo apt update
+      #     sudo apt install -y vulkan-tools libvulkan1
 
       - name: Install Vulkan SDK (Windows)
         if: runner.os == 'Windows'

@@ -1,0 +1,2 @@
+glslc shaders/texture.vert -o shaders/vert.spv
+glslc shaders/texture.frag -o shaders/frag.spv

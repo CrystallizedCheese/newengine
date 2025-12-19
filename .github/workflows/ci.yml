@@ -28,15 +28,15 @@ jobs:
       #     sudo apt update
       #     sudo apt install -y vulkan-tools libvulkan1
 
-      - name: Install Vulkan SDK (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          choco install vulkan-sdk --confirm
+      # - name: Install Vulkan SDK (Windows)
+      #   if: runner.os == 'Windows'
+      #   run: |
+      #     choco install vulkan-sdk --confirm
 
-      - name: Install Vulkan SDK (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install vulkan-tools
+      # - name: Install Vulkan SDK (macOS)
+      #   if: runner.os == 'macOS'
+      #   run: |
+      #     brew install vulkan-tools
 
       # Build your Rust project
       - name: Cargo build

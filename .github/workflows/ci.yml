@@ -36,7 +36,7 @@ jobs:
       - name: Install Vulkan SDK (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install vulkan-sdk
+          brew install vulkan-tools
 
       # Build your Rust project
       - name: Cargo build

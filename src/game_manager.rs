@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::{Arc, RwLock}, thread::JoinHandle, time::{Duration, Instant}};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use glam::{Quat, Vec2};
+use glam::{Quat, Vec3};
 use glfw::{Action, Context, Key, PWindow, fail_on_errors};
 
 use crate::{debug, game_object::{GameObject, GameObjectBehavior, ObjectState}, msgtypes::{GameToNetMsg, GameToRenMsg, NetToGameMsg, RenToGameMsg}, net, ren::vulkan_data::{MAX_OBJECT_COUNT, VulkanData}, uuid_generator::UUIDGenerator};
@@ -106,8 +106,14 @@ impl GameManager {
             fixed_count: 0,
         };
         // Game loop start
-        gm.create_game_object("textures/pomni2.png", Vec2::ZERO);
-        gm.create_game_object("textures/archlinux_logo.png", Vec2::new(400.0, 400.0));
+        gm.create_game_object(
+            "textures/pomni2.png", 
+            Vec3::new(100.0, 100.0, 0.0)
+        );
+        gm.create_game_object(
+            "textures/pomni2.png", 
+            Vec3::new(400.0, 400.0, 1.0)
+        );
         
         gm.init_game_loop(|_| {
             // Server only stuff goes here!
@@ -255,13 +261,13 @@ impl GameManager {
     pub fn create_game_object(
         &mut self, 
         texture_path: &str, 
-        position: glam::Vec2
+        position: glam::Vec3
     ) -> Option<u32> {
         let state = ObjectState {
             id: 0,
             name: "Placeholder".into(),
             position: position,
-            scale: Vec2::ONE,
+            scale: Vec3::ONE,
             rotation: Quat::IDENTITY,
             texture: texture_path.to_string(),
             children: None,

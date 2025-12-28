@@ -1,7 +1,7 @@
 use std::{io::{self, ErrorKind, Read}, net::TcpStream};
 
 use crossbeam_channel::{Receiver, Sender};
-use glam::{Quat, Vec2};
+use glam::{Quat, Vec3};
 
 use crate::{game_object::ObjectState, msgtypes::{GameToNetMsg, NetToGameMsg}, net::{packet::Packet, packet_types::PacketType}};
 
@@ -94,8 +94,8 @@ impl Client {
                     let state =  ObjectState {
                         id: 0,
                         name: p.read_string(),
-                        position: Vec2::new(p.read_f32(), p.read_f32()),
-                        scale: Vec2::new(p.read_f32(), p.read_f32()),
+                        position: Vec3::new(p.read_f32(), p.read_f32(), p.read_f32()),
+                        scale: Vec3::new(p.read_f32(), p.read_f32(), p.read_f32()),
                         rotation: Quat::from_xyzw(p.read_f32(), p.read_f32(), p.read_f32(), p.read_f32()),
                         texture: p.read_string(),
                         children: None,

@@ -1,12 +1,12 @@
-use glam::{Quat, Vec2};
+use glam::{Quat, Vec3};
 
 #[allow(unused)]
 pub struct ObjectState {
     pub id: u32,
     pub name: String,
     pub texture: String,
-    pub position: Vec2,
-    pub scale: Vec2,
+    pub position: Vec3,
+    pub scale: Vec3,
     pub rotation: Quat,
     pub children: Option<Vec<ObjectState>>,
 }

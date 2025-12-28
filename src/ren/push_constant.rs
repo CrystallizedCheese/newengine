@@ -8,13 +8,13 @@ pub struct PushConstants {
     pub texture_index: u32,
 }
 impl PushConstants {
-    pub fn new(tex_index: u32, pos: glam::Vec2, scale: glam::Vec2, rotation: Quat) -> PushConstants {
+    pub fn new(tex_index: u32, pos: glam::Vec3, scale: glam::Vec3, rotation: Quat) -> PushConstants {
         Self {
             model: 
                 glam::Mat4::from_scale_rotation_translation(
-                    Vec3::new(scale.x, scale.y, 1.0), 
+                    scale,
                     rotation, 
-                    Vec3::new(pos.x, pos.y, 0.0)
+                    pos
                 ),
                 // glam::Mat4::from_translation(Vec3::new(pos.x, pos.y, 0.0)) *
                 // glam::Mat4::from_scale(Vec3::new(500.0, 500.0, 1.0)),

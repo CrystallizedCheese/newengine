@@ -12,14 +12,12 @@ use crate::{debug, game_object::GameObject, msgtypes::{GameToRenMsg, RenToGameMs
 pub const _BASE_WIDTH: u32 = 800;
 pub const _BASE_HEIGHT: u32 = 600;
 
-pub const MAX_FRAMES_IN_FLIGHT: u8 = 2;
+// pub const MAX_FRAMES_IN_FLIGHT: u8 = 2;
 pub const MAX_TEXTURE_COUNT: u32 = 2048;
 // #[allow(dead_code)]
 pub const MAX_OBJECT_COUNT: u32 = 4096;
 // #[warn(dead_code)]
 // Absolute max object count can be 16_384, but 2048 or 4096 is acceptable
-
-const _ENABLE_VALIDATION_LAYERS: bool = true;
 
 #[derive(Default)]
 pub struct VulkanData {
@@ -45,6 +43,7 @@ pub struct VulkanData {
     swapchain_image_format: vk::Format,
     swapchain_extent: vk::Extent2D,
     swapchain_framebuffers: Vec<vk::Framebuffer>,
+    max_image_count: u32,
 
     pipelines: Vec<vk::Pipeline>,
     render_pass: vk::RenderPass,
@@ -137,9 +136,18 @@ impl VulkanData {
             ash_window::enumerate_required_extensions(
                 display_handle.as_raw()).unwrap()
         };
-        let (entry, use_validation_layers) = Self::check_validation_layers();
-        if use_validation_layers { println!("Validation layers were detected!"); }
-        let instance = Self::create_instance(&entry, ext_names);
+        let (entry, has_validation_layers) = Self::check_validation_layers();
+        if has_validation_layers && debug::V_VALIDATION_LAYERS { 
+            println!("Validation layers were detected and requested"); 
+        } else if has_validation_layers {
+            println!("Validation layers were detected but not requested");
+        } else if debug::V_VALIDATION_LAYERS {
+            println!("Validation layers were not detected");
+        }
+        let instance = Self::create_instance(
+            &entry, 
+            ext_names, 
+            has_validation_layers && debug::V_VALIDATION_LAYERS);
         let (surface, loader) = 
             Self::create_surface(
                 &entry, 
@@ -239,27 +247,25 @@ impl VulkanData {
             vk::BufferUsageFlags::TRANSFER_SRC, 
             vk::MemoryPropertyFlags::HOST_VISIBLE |
             vk::MemoryPropertyFlags::HOST_COHERENT);
-        {
-            // MAP DATA HERE
-            let device = self.device.as_ref().unwrap();
-            let data = unsafe {
-                device.map_memory(
-                    staging_buffer_memory, 
-                    0, 
-                    image_size as u64, 
-                    vk::MemoryMapFlags::empty()).unwrap()
+        // MAP DATA HERE
+        let device = self.device.as_ref().unwrap();
+        let data = unsafe {
+            device.map_memory(
+                staging_buffer_memory, 
+                0, 
+                image_size as u64, 
+                vk::MemoryMapFlags::empty()).unwrap()
+        };
+            // MEMORY COPY HERE
+            unsafe { std::ptr::copy_nonoverlapping(
+                image_as_bytes.as_ptr() as *const c_void,
+                data, 
+                image_size as usize)
             };
-                // MEMORY COPY HERE
-                unsafe { std::ptr::copy_nonoverlapping(
-                    image_as_bytes.as_ptr() as *const c_void,
-                    data, 
-                    image_size as usize)
-                };
-            // UNMAP DATA HERE
-            unsafe {
-                device.unmap_memory(staging_buffer_memory);
-            };
-        }
+        // UNMAP DATA HERE
+        unsafe {
+            device.unmap_memory(staging_buffer_memory);
+        };
         let (image, image_memory) = self.create_image(
             tex_width, 
             tex_height, 
@@ -370,20 +376,6 @@ impl VulkanData {
                     GameToRenMsg::FreeTexture(tex) => {
                         self.free_texture_by_string(tex);
                     }
-                    GameToRenMsg::ResetAllTextures => {
-                        println!("Resetting all textures!");
-                        self.free_all_textures();
-                        self.update_descriptor_sets();
-                        let guard = self.read_game_objects.as_mut().unwrap().read().unwrap();
-                        let textures: Vec<String> = guard
-                            .iter().map(|(_, obj)| {
-                                obj.state.texture.clone()
-                            }).collect();
-                        drop(guard);
-                        for tex in textures {
-                            self.get_or_load_texture(tex);
-                        }
-                    }
                 }
             }
         }
@@ -411,13 +403,17 @@ impl VulkanData {
         }
         (entry, false)
     }
-    fn create_instance(entry: &Entry, ext_names: &[*const i8]) -> ash::Instance {
+    fn create_instance(entry: &Entry, ext_names: &[*const i8], use_validation_layers: bool) -> ash::Instance {
         let app_name = CString::new("NewEngine").unwrap();
         let app_info = vk::ApplicationInfo::default()
             .application_name(&app_name)
             .api_version(vk::API_VERSION_1_2);
-        let layer_name = CString::new("VK_LAYER_KHRONOS_validation").unwrap();
-        let layer_names = [layer_name.as_ptr()];
+        let validation_layer_name = CString::new("VK_LAYER_KHRONOS_validation").unwrap();
+        let mut layer_names = Vec::<*const i8>::new();
+        if use_validation_layers {
+            layer_names.push(validation_layer_name.as_ptr());
+        }
+        // let layer_names = vec![val_layer_name.as_ptr()];
         let create_info = vk::InstanceCreateInfo::default()
             .application_info(&app_info)
             .enabled_extension_names(&ext_names)
@@ -456,8 +452,7 @@ impl VulkanData {
     }
     fn create_logical_device(&mut self) {
         self.queue_family_indices = self.find_queue_families(self.physical_device);
-        // let indices = self.find_queue_families(self.physical_device);
-        assert!(self.queue_family_indices.is_complete());
+        assert!(self.queue_family_indices.is_complete(), "Logical device creation failed to find queue family indices");
 
         // --- Queue setup ---
         let queue_priority = [1.0f32];
@@ -534,7 +529,7 @@ impl VulkanData {
     fn create_surface(
         entry: &Entry,
         instance: &ash::Instance,
-        window: Arc<RwLock<PWindow>>//&Window
+        window: Arc<RwLock<PWindow>>
     ) -> (SurfaceKHR, ash::khr::surface::Instance){
         let guard = window.read().unwrap();
 
@@ -562,7 +557,7 @@ impl VulkanData {
             self.instance.as_mut().unwrap().get_physical_device_features(device)
         };
         let indices = self.find_queue_families(device);
-        assert!(indices.is_complete());
+        assert!(indices.is_complete(), "Failed to find queue family indices for a specific physical device");
         
         if features.geometry_shader == 1 {
             score += 600;
@@ -658,10 +653,10 @@ impl VulkanData {
     }
     fn query_swapchain_support(&mut self, device: vk::PhysicalDevice) -> SwapChainSupportDetails {
         let mut details = SwapChainSupportDetails::new();
-        details.capabilities = Some(unsafe {self.surface_loader.as_mut().unwrap()
+        details.capabilities = unsafe {self.surface_loader.as_mut().unwrap()
             .get_physical_device_surface_capabilities(
                 device, 
-                self.surface)}.expect("We got the error!??!?"));
+                self.surface)}.expect("How in the world did you get this error?");
         details.formats = unsafe {self.surface_loader.as_mut().unwrap()
             .get_physical_device_surface_formats(
                 device, 
@@ -674,7 +669,7 @@ impl VulkanData {
     }
     fn choose_swap_surface_format(&mut self, available_formats: Vec<vk::SurfaceFormatKHR>) -> SurfaceFormatKHR {
         for format in available_formats.clone() {
-            if format.format == vk::Format::B8G8R8A8_SRGB && 
+            if format.format == vk::Format::R8G8B8A8_SRGB && 
                 format.color_space == vk::ColorSpaceKHR::SRGB_NONLINEAR 
             {
                 return format;
@@ -686,18 +681,17 @@ impl VulkanData {
             }
             None => {
                 return SurfaceFormatKHR::default()
-                    .format(vk::Format::B8G8R8A8_SRGB)
+                    .format(vk::Format::R8G8B8A8_SRGB)
                     .color_space(vk::ColorSpaceKHR::SRGB_NONLINEAR);
             }
         }
     }
-    fn choose_swap_present_mode(&mut self, _available_present_modes: Vec<vk::PresentModeKHR>) -> vk::PresentModeKHR {
-        // for present_mode in _available_present_modes {
-        //     if present_mode == vk::PresentModeKHR::MAILBOX {
-        //         return vk::PresentModeKHR::MAILBOX;
-        //     }
-        // }
-
+    fn choose_swap_present_mode(&mut self, available_present_modes: Vec<vk::PresentModeKHR>) -> vk::PresentModeKHR {
+        for present_mode in available_present_modes {
+            if present_mode == vk::PresentModeKHR::FIFO {
+                return vk::PresentModeKHR::FIFO;
+            }
+        }
         return vk::PresentModeKHR::FIFO;
     }
     // #[deprecated]
@@ -725,14 +719,14 @@ impl VulkanData {
 
         self.swapchain_extent = extent.clone();
         self.swapchain_image_format = surface_format.format;
-        let mut image_count: u32 = 2; //swapchain_support.capabilities.unwrap().min_image_count + 1;
-        if swapchain_support.capabilities.unwrap().max_image_count > 0 && image_count > swapchain_support.capabilities.unwrap().max_image_count {
-            image_count = swapchain_support.capabilities.unwrap().max_image_count;
-        }
-        assert!(self.physical_device != ash::vk::PhysicalDevice::null(), "Physical device is null");
-        assert!(self.surface != ash::vk::SurfaceKHR::null(), "Surface is null!");
-        // let indices = self.find_queue_families(self.physical_device);
-        assert!(self.queue_family_indices.is_complete());
+        // let mut image_count: u32 = swapchain_support.capabilities.unwrap().min_image_count;
+        // if swapchain_support.capabilities.unwrap().max_image_count > 0 && swapchain_support.capabilities.unwrap().max_image_count > image_count {
+        //     image_count = swapchain_support.capabilities.unwrap().max_image_count;
+        // }
+        self.max_image_count = u32::min(
+            swapchain_support.capabilities.min_image_count + 1,
+            swapchain_support.capabilities.max_image_count
+        );
         let qfi = [self.queue_family_indices.graphics_family.unwrap(), self.queue_family_indices.present_family.unwrap()];
         
         let create_info: vk::SwapchainCreateInfoKHR; 
@@ -744,13 +738,13 @@ impl VulkanData {
                 .image_color_space(surface_format.color_space)
                 .image_array_layers(1)
                 .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-                .pre_transform(swapchain_support.capabilities.unwrap().current_transform)
+                .pre_transform(swapchain_support.capabilities.current_transform)
                 .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
                 .present_mode(present_mode)
                 .clipped(true)
                 .old_swapchain(vk::SwapchainKHR::null())
 
-                .min_image_count(image_count)
+                .min_image_count(self.max_image_count)
                 .image_sharing_mode(vk::SharingMode::CONCURRENT)
                 .queue_family_indices(&qfi);
         } else {
@@ -761,13 +755,13 @@ impl VulkanData {
                 .image_color_space(surface_format.color_space)
                 .image_array_layers(1)
                 .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-                .pre_transform(swapchain_support.capabilities.unwrap().current_transform)
+                .pre_transform(swapchain_support.capabilities.current_transform)
                 .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
                 .present_mode(present_mode)
                 .clipped(true)
                 .old_swapchain(vk::SwapchainKHR::null())
 
-                .min_image_count(image_count)
+                .min_image_count(self.max_image_count)
                 .image_sharing_mode(vk::SharingMode::EXCLUSIVE);
         }
 
@@ -958,11 +952,11 @@ impl VulkanData {
 
         let color_blend_attachment = vk::PipelineColorBlendAttachmentState::default()
             .color_write_mask(vk::ColorComponentFlags::RGBA)
-            .blend_enable(false)
+            .blend_enable(true)
             .src_color_blend_factor(BlendFactor::SRC_ALPHA)
-            .dst_color_blend_factor(BlendFactor::ONE_MINUS_SRC_ALPHA);
-            // .dst_alpha_blend_factor(BlendFactor::SRC_ALPHA)
-            // .src_alpha_blend_factor(BlendFactor::ONE_MINUS_SRC_ALPHA);
+            .dst_color_blend_factor(BlendFactor::ONE_MINUS_SRC_ALPHA)
+            .dst_alpha_blend_factor(BlendFactor::SRC_ALPHA)
+            .src_alpha_blend_factor(BlendFactor::ONE_MINUS_SRC_ALPHA);
         let cba_arr = [color_blend_attachment];
         let color_blending = vk::PipelineColorBlendStateCreateInfo::default()
             .logic_op_enable(false)
@@ -1041,8 +1035,6 @@ impl VulkanData {
         if debug::V_PRINT_START_INFO { println!("Created framebuffers!"); }
     }
     fn create_command_pool(&mut self) {
-        // let indices = self.find_queue_families(self.physical_device);
-        // assert!(indices.is_complete());
         let mut pool_info: vk::CommandPoolCreateInfo<'_> = vk::CommandPoolCreateInfo::default();
         pool_info.s_type = vk::StructureType::COMMAND_POOL_CREATE_INFO;
         pool_info.flags = vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER;
@@ -1059,7 +1051,7 @@ impl VulkanData {
         let alloc_info = vk::CommandBufferAllocateInfo::default()
             .command_pool(self.command_pool)
             .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(MAX_FRAMES_IN_FLIGHT as u32);
+            .command_buffer_count(self.max_image_count);
 
         self.command_buffers = unsafe {
             self.device.as_mut().unwrap().allocate_command_buffers(&alloc_info).unwrap()
@@ -1183,7 +1175,7 @@ impl VulkanData {
         
         let fence_info = vk::FenceCreateInfo::default()
             .flags(vk::FenceCreateFlags::SIGNALED);
-        for _ in 0..MAX_FRAMES_IN_FLIGHT {
+        for _ in 0..self.max_image_count {
             self.image_available_semaphores.push(unsafe {
                 self.device.as_mut().unwrap().create_semaphore(
                     &semaphore_info, 
@@ -1278,7 +1270,7 @@ impl VulkanData {
             }
         }
 
-        self.current_frame = (self.current_frame + 1) % MAX_FRAMES_IN_FLIGHT as usize;
+        self.current_frame = (self.current_frame + 1) % self.max_image_count as usize;
     }
     pub fn recreate_swap_chain(&mut self, new_size: (u32, u32)) {
         //println!("STARTING RECREATE");
@@ -1369,7 +1361,7 @@ impl VulkanData {
 
             self.free_all_textures();
 
-            for i in 0..MAX_FRAMES_IN_FLIGHT {
+            for i in 0..self.max_image_count {
                 self.device.as_mut().unwrap().destroy_buffer(
                     self.uniform_buffers[i as usize], None);
                 self.device.as_mut().unwrap().free_memory(
@@ -1387,7 +1379,7 @@ impl VulkanData {
             self.device.as_mut().unwrap().destroy_buffer(self.index_buffer, None);
             self.device.as_mut().unwrap().free_memory(self.index_buffer_memory, None);
 
-            for i in 0..MAX_FRAMES_IN_FLIGHT as usize {
+            for i in 0..self.max_image_count as usize {
                 self.device.as_mut().unwrap().destroy_semaphore(
                     self.image_available_semaphores[i], None);
                 self.device.as_mut().unwrap().destroy_semaphore(
@@ -1559,10 +1551,10 @@ impl VulkanData {
         self.uniform_buffers_mapped.clear();
         self.uniform_buffers_mapped.clear();
         self.uniform_buffers_mapped.resize(
-            MAX_FRAMES_IN_FLIGHT as usize, 
+            self.max_image_count as usize, 
             std::ptr::null_mut());
 
-        for i in 0..MAX_FRAMES_IN_FLIGHT {
+        for i in 0..self.max_image_count {
             let (temp_buffer, temp_buffer_memory) = self.create_buffer(
                 buffer_size as u64, 
                 vk::BufferUsageFlags::UNIFORM_BUFFER,
@@ -1582,15 +1574,15 @@ impl VulkanData {
     }
     fn create_descriptor_pool(&mut self) {
         let ubo_pool_size = vk::DescriptorPoolSize::default()
-            .descriptor_count(MAX_FRAMES_IN_FLIGHT as u32)
+            .descriptor_count(self.max_image_count)
             .ty(vk::DescriptorType::UNIFORM_BUFFER);
         let texture_pool_size = vk::DescriptorPoolSize::default()
-            .descriptor_count(MAX_TEXTURE_COUNT * MAX_FRAMES_IN_FLIGHT as u32)
+            .descriptor_count(MAX_TEXTURE_COUNT * self.max_image_count)
             .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER);
         let pool_sizes = [ubo_pool_size, texture_pool_size];
         let pool_info = vk::DescriptorPoolCreateInfo::default()
             .pool_sizes(&pool_sizes)
-            .max_sets(MAX_FRAMES_IN_FLIGHT as u32)
+            .max_sets(self.max_image_count)
             .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET |
                 vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
         self.descriptor_pool = unsafe {
@@ -1602,9 +1594,9 @@ impl VulkanData {
     }
     fn create_descriptor_sets(&mut self) {
         let set_layouts = 
-            vec![self.descriptor_set_layout; MAX_FRAMES_IN_FLIGHT as usize];
+            vec![self.descriptor_set_layout; self.max_image_count as usize];
 
-        let var_descriptor_count = [MAX_TEXTURE_COUNT as u32; MAX_FRAMES_IN_FLIGHT as usize];
+        let var_descriptor_count = vec![MAX_TEXTURE_COUNT as u32; self.max_image_count as usize];
         let mut variable_count_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
             .descriptor_counts(&var_descriptor_count);
 
@@ -1623,7 +1615,7 @@ impl VulkanData {
             return;
         }
         self.damaged_descriptor_sets = false;
-        for i in 0..MAX_FRAMES_IN_FLIGHT {
+        for i in 0..self.max_image_count {
             let buffer_info = vk::DescriptorBufferInfo::default()
                 .buffer(self.uniform_buffers[i as usize])
                 .offset(0)
@@ -1900,43 +1892,43 @@ impl VulkanData {
             self.device.as_mut().unwrap().create_sampler(&sampler_info, None).unwrap()
         };
     }
-    pub fn _draw_texture(
-            &mut self, 
-            command_buffer: vk::CommandBuffer, 
-            tex_index: u32, 
-            position: glam::Vec2) -> (PushConstants, *const u8) {
-        let mut constant = PushConstants::new(
-            tex_index, 
-            position,
-            Vec2::new(500.0, 500.0),
-            Quat::IDENTITY
-        );
-        let ptr = std::ptr::addr_of!(constant) as *const u8;
-        constant.bind(
-            self.device.as_mut().unwrap(), 
-            command_buffer, 
-            &self.pipeline_layout, 
-            ptr);
-        unsafe {self.device.as_mut().unwrap().cmd_draw_indexed(
-            command_buffer,
-            self.indices.len() as u32, 
-            1, 
-            0, 0, 0
-        )};
-        return (constant, ptr);
-    }
+    // pub fn _draw_texture(
+    //         &mut self, 
+    //         command_buffer: vk::CommandBuffer, 
+    //         tex_index: u32, 
+    //         position: glam::Vec3) -> (PushConstants, *const u8) {
+    //     let mut constant = PushConstants::new(
+    //         tex_index, 
+    //         position,
+    //         Vec2::new(500.0, 500.0),
+    //         Quat::IDENTITY
+    //     );
+    //     let ptr = std::ptr::addr_of!(constant) as *const u8;
+    //     constant.bind(
+    //         self.device.as_mut().unwrap(), 
+    //         command_buffer, 
+    //         &self.pipeline_layout, 
+    //         ptr);
+    //     unsafe {self.device.as_mut().unwrap().cmd_draw_indexed(
+    //         command_buffer,
+    //         self.indices.len() as u32, 
+    //         1, 
+    //         0, 0, 0
+    //     )};
+    //     return (constant, ptr);
+    // }
     pub fn draw_image(
             device: &ash::Device,
             pipeline_layout: &PipelineLayout,
             command_buffer: vk::CommandBuffer, 
             indices_length: u32,
             tex_index: u32, 
-            position: glam::Vec2
+            position: glam::Vec3
         ) -> (PushConstants, *const u8) {
         let mut constant = PushConstants::new(
             tex_index, 
             position,
-            Vec2::new(500.0, 500.0),
+            Vec3::new(500.0, 500.0, 1.0),
             Quat::IDENTITY
         );
         let ptr = std::ptr::addr_of!(constant) as *const u8;

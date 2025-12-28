@@ -120,9 +120,6 @@ impl Server {
     pub fn read_from_game_thread(&mut self) {
         while let Ok(msg) = self.receiver.try_recv() {
             match msg {
-                GameToNetMsg::Ping => {
-
-                }
                 GameToNetMsg::Sync(objects) => {
                     let objects = objects.read().unwrap();
                     let mut p = Packet::new();
@@ -136,10 +133,12 @@ impl Server {
                         // Write position
                         p.write_f32(obj.state.position.x);
                         p.write_f32(obj.state.position.y);
+                        p.write_f32(obj.state.position.z);
 
                         // Write scale
                         p.write_f32(obj.state.scale.x);
                         p.write_f32(obj.state.scale.y);
+                        p.write_f32(obj.state.scale.z);
 
                         // Write rotation
                         p.write_f32(obj.state.rotation.x);

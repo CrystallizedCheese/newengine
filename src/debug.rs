@@ -5,6 +5,8 @@ pub const DO_DEBUG: bool =                  true;
 
 
 // Vulkan only debug info
+pub const V_VALIDATION_LAYERS: bool =       true && DO_DEBUG;
+
 pub const V_PRINT_START_INFO: bool =        false && DO_DEBUG;
 pub const V_PRINT_END: bool =               false && DO_DEBUG;
 pub const V_PRINT_DESCRIPTOR_SETS: bool =   false && DO_DEBUG;

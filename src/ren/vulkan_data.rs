@@ -1,8 +1,8 @@
-use std::{collections::{HashMap, HashSet, VecDeque}, ffi::{CStr, CString, c_void}, fs, sync::{Arc, RwLock}, thread::JoinHandle, time::Instant};
+use std::{collections::{HashMap, HashSet, VecDeque}, ffi::{CStr, CString, c_void}, fs, sync::{Arc, Mutex, RwLock}, thread::JoinHandle, time::Instant};
 
 use ash::{Entry, vk::{self, BlendFactor, DescriptorImageInfo, ExtensionProperties, Extent3D, Handle, ImageType, PhysicalDevice, PipelineLayout, Result, ShaderModule, SurfaceFormatKHR, SurfaceKHR}};
 use crossbeam_channel::{Receiver, Sender};
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec3};
 use glfw::{PWindow};
 use indexmap::IndexMap;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -25,6 +25,7 @@ pub struct VulkanData {
     sender: Option<Sender<RenToGameMsg>>,
     should_close: bool,
     read_game_objects: Option<Arc<RwLock<HashMap<u32, GameObject>>>>,
+    alpha_draw: Arc<Mutex<f32>>,
 
     entry: Option<Entry>,
     instance: Option<ash::Instance>,
@@ -105,7 +106,7 @@ impl VulkanData {
         self.reciever = Some(rec);
         self
     }
-    pub fn init_vulkan(rec: Receiver<GameToRenMsg>, sen: Sender<RenToGameMsg>, window: Arc<RwLock<PWindow>>, gos: Arc<RwLock<HashMap<u32, GameObject>>>) -> JoinHandle<()>{
+    pub fn init_vulkan(rec: Receiver<GameToRenMsg>, sen: Sender<RenToGameMsg>, a_draw: Arc<Mutex<f32>>, window: Arc<RwLock<PWindow>>, gos: Arc<RwLock<HashMap<u32, GameObject>>>) -> JoinHandle<()>{
         // self.vertices = vec![
         //     Vertex { 
         //         position: Vec2::new(-0.5, -0.5), 
@@ -170,6 +171,7 @@ impl VulkanData {
             vulkan_data.read_game_objects = Some(gos.clone());
             vulkan_data.sender = Some(sen);
             vulkan_data.should_close = false;
+            vulkan_data.alpha_draw = a_draw;
             
             
             vulkan_data.vertices = Vertex::standard_vertices();
@@ -230,7 +232,7 @@ impl VulkanData {
     /// Don't call this function inside a command buffer execution
     pub fn get_or_load_texture(&mut self, path: String) -> u32 {
         if let Some(tex) = self.textures.get(&path.clone()) {
-            // println!("Getting texture num {} from {}", tex.index, path);
+            println!("Getting texture num {} from {}", tex.index, path);
             return tex.index;
         }
         self.damaged_descriptor_sets = true;
@@ -240,7 +242,7 @@ impl VulkanData {
         let img = img.to_rgba8();
         
         let (tex_width, tex_height) = img.dimensions();
-        let image_as_bytes = img.as_raw();
+        let image_as_bytes: &Vec<u8> = img.as_raw();
         let image_size = image_as_bytes.len();
         let (staging_buffer, staging_buffer_memory) = self.create_buffer(
             image_size as u64, 
@@ -724,7 +726,7 @@ impl VulkanData {
         //     image_count = swapchain_support.capabilities.unwrap().max_image_count;
         // }
         self.max_image_count = u32::min(
-            swapchain_support.capabilities.min_image_count + 1,
+            swapchain_support.capabilities.min_image_count,
             swapchain_support.capabilities.max_image_count
         );
         let qfi = [self.queue_family_indices.graphics_family.unwrap(), self.queue_family_indices.present_family.unwrap()];
@@ -1143,19 +1145,28 @@ impl VulkanData {
             guard.values().map(|obj| {
                 (
                     obj.state.texture.clone(),
+                    obj.state.prev_position,
                     obj.state.position,
+                    obj.state.prev_rotation,
+                    obj.state.rotation,
                 )
             }).collect()
         };
-        for (tex, position) in objects {
+        let a_draw = {
+            self.alpha_draw.lock().unwrap().clone()
+        };
+        for (tex, p_pos, position, p_ros, rotation) in objects {
             let index = self.try_get_texture(tex);
+            // println!("{} at {}", index, position);
+            
             Self::draw_image(
                 self.device.as_mut().unwrap(), 
                 &self.pipeline_layout, 
                 command_buffer, 
                 self.indices.len() as u32, 
                 index, 
-                position
+                p_pos.lerp(position, a_draw),
+                p_ros.lerp(rotation, a_draw),
             );
         }
         // END OF DRAW LOOP
@@ -1662,15 +1673,19 @@ impl VulkanData {
             let view = glam::Mat4::from_scale_rotation_translation(
                 Vec3::new(1.0, 1.0, 1.0), 
                 Quat::IDENTITY, 
-                Vec3::ZERO);
+                Vec3::new(0.0, 0.0,-500.0));
             // let size = self.window.as_ref().unwrap().inner_size();
-            let proj = glam::Mat4::orthographic_lh(
-                0.0, 
-                self.swapchain_extent.width as f32, 
-                0.0, 
-                self.swapchain_extent.height as f32, 
-                0.0, 
-                1.0);
+            // let proj = glam::Mat4::orthographic_lh(
+            //     0.0, 
+            //     self.swapchain_extent.width as f32, 
+            //     0.0, 
+            //     self.swapchain_extent.height as f32, 
+            //     0.0, 
+            //     1.0);
+            let proj = glam::Mat4::perspective_infinite_rh(
+                90.0, 
+                1.0, 
+                0.0);
             let ubo = UniformBufferObject { 
                 view,
                 proj};
@@ -1923,13 +1938,14 @@ impl VulkanData {
             command_buffer: vk::CommandBuffer, 
             indices_length: u32,
             tex_index: u32, 
-            position: glam::Vec3
+            position: glam::Vec3,
+            rotation: glam::Quat
         ) -> (PushConstants, *const u8) {
         let mut constant = PushConstants::new(
             tex_index, 
             position,
             Vec3::new(500.0, 500.0, 1.0),
-            Quat::IDENTITY
+            rotation
         );
         let ptr = std::ptr::addr_of!(constant) as *const u8;
         constant.bind(

@@ -10,8 +10,6 @@ mod game_manager;
 mod uuid_generator;
 mod msgtypes;
 
-/// TODO - MOVE ALL VULKAN WORK TO A NEW THREAD, BUT KEEP WINIT WORK TO THE MAIN THREAD
-
 
 fn main() -> Result<(), String> {
     ctrlc::set_handler(handle_user_terminate)
@@ -25,7 +23,7 @@ fn main() -> Result<(), String> {
         }
         net::args::AppType::Client => {
             game_manager::GameManager::start_as_client(
-                args.name.unwrap_or("placeholder".to_string()), 
+                args.name.unwrap_or("127.0.0.1".to_string()), 
                 args.address.expect("No address supplied!")
             );
         }

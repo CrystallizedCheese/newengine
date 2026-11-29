@@ -5,13 +5,13 @@ use glam;
 
 #[derive(Clone)]
 pub struct Vertex {
-    pub position: glam::Vec2,
+    pub position: glam::Vec3,
     pub color: glam::Vec3,
     pub tex_coord: glam::Vec2
 } impl Default for Vertex {
     fn default() -> Self {
         Self {
-            position: glam::vec2(0.0, 0.0),
+            position: glam::vec3(0.0, 0.0, 0.0),
             color: glam::vec3(0.0, 0.0, 0.0),
             tex_coord: glam::vec2(0.0, 0.0),
         }
@@ -22,22 +22,22 @@ impl Vertex {
     pub fn standard_vertices() -> Vec<Vertex> {
         [
             Self {
-                position: glam::vec2(-0.5, -0.5),
+                position: glam::vec3(-0.5, -0.5, 0.0),
                 color: glam::vec3(1.0, 0.0, 0.0),
                 tex_coord: glam::vec2(1.0, 0.0),
             },
             Self {
-                position: glam::vec2(0.5, -0.5),
+                position: glam::vec3(0.5, -0.5, 0.0),
                 color: glam::vec3(0.0, 1.0, 0.0),
                 tex_coord: glam::vec2(0.0, 0.0),
             },
             Self {
-                position: glam::vec2(0.5, 0.5),
+                position: glam::vec3(0.5, 0.5, 0.0),
                 color: glam::vec3(0.0, 0.0, 1.0),
                 tex_coord: glam::vec2(0.0, 1.0),
             },
             Self {
-                position: glam::vec2(-0.5, 0.5),
+                position: glam::vec3(-0.5, 0.5, 0.0),
                 color: glam::vec3(1.0, 1.0, 1.0),
                 tex_coord: glam::vec2(1.0, 1.0),
             }
@@ -47,22 +47,22 @@ impl Vertex {
     pub fn offset_vertices() -> Vec<Vertex> {
         [
             Self {
-                position: glam::vec2(0.0, -1.0),
+                position: glam::vec3(0.0, -1.0, 0.0),
                 color: glam::vec3(1.0, 0.0, 0.0),
                 tex_coord: glam::vec2(1.0, 0.0),
             },
             Self {
-                position: glam::vec2(1.0, -1.0),
+                position: glam::vec3(1.0, -1.0, 0.0),
                 color: glam::vec3(0.0, 1.0, 0.0),
                 tex_coord: glam::vec2(0.0, 0.0),
             },
             Self {
-                position: glam::vec2(1.0, 0.0),
+                position: glam::vec3(1.0, 0.0, 0.0),
                 color: glam::vec3(0.0, 0.0, 1.0),
                 tex_coord: glam::vec2(0.0, 1.0),
             },
             Self {
-                position: glam::vec2(0.0, 0.0),
+                position: glam::vec3(0.0, 0.0, 0.0),
                 color: glam::vec3(1.0, 1.0, 1.0),
                 tex_coord: glam::vec2(1.0, 1.0),
             }
@@ -82,7 +82,7 @@ impl Vertex {
             vk::VertexInputAttributeDescription::default()
                 .binding(0)
                 .location(0)
-                .format(vk::Format::R32G32_SFLOAT)
+                .format(vk::Format::R32G32B32_SFLOAT)
                 .offset(offset_of!(Vertex, position) as u32),
             vk::VertexInputAttributeDescription::default()
                 .binding(0)
@@ -92,7 +92,7 @@ impl Vertex {
             vk::VertexInputAttributeDescription::default()
                 .binding(0)
                 .location(2)
-                .format(vk::Format::R32G32B32_SFLOAT)
+                .format(vk::Format::R32G32_SFLOAT)
                 .offset(offset_of!(Vertex, tex_coord) as u32)
         ]
     }

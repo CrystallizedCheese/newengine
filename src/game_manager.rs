@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::{Arc, RwLock}, thread::JoinHandle, time::{Duration, Instant}};
+use std::{collections::HashMap, ops::DerefMut, sync::{Arc, Mutex, RwLock}, thread::JoinHandle, time::{Duration, Instant}};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use glam::{Quat, Vec3};
@@ -23,6 +23,7 @@ pub struct GameManager {
 
     pub time: Instant,
     pub accumulated_time: Instant,
+    pub alpha_draw: Arc<Mutex<f32>>,
     pub count: u128,
     pub fixed_count: u128,
 }
@@ -55,6 +56,7 @@ impl GameManager {
             window: Some(Arc::new(RwLock::new(window))),
             time: Instant::now(),
             accumulated_time: Instant::now(),
+            alpha_draw: Arc::new(Mutex::new(0f32)),
             count: 0,
             fixed_count: 0,
         };
@@ -71,6 +73,7 @@ impl GameManager {
             VulkanData::init_vulkan(
                 render_receive_from_game, 
                 render_send_to_game, 
+                gm.alpha_draw.clone(),
                 gm.window.as_ref().unwrap().clone(), 
                 gm.game_objects.clone()
             )
@@ -103,9 +106,16 @@ impl GameManager {
             time: Instant::now(),
             accumulated_time: Instant::now(),
             count: 0,
+            alpha_draw: Arc::new(Mutex::new(0f32)),
             fixed_count: 0,
         };
         // Game loop start
+        // for i in 0..10_000 {
+        //     // gm.create_game_object(
+        //     //     "textures/pomni2.png", 
+        //     //     Vec3::new(i as f32 + 100.0, 100.0, 0.0)
+        //     // );
+        // }
         gm.create_game_object(
             "textures/pomni2.png", 
             Vec3::new(100.0, 100.0, 0.0)
@@ -131,23 +141,31 @@ impl GameManager {
                 println!("FPS Count: {}", self.count);
             }
             self.count += 1;
+            //println!("Accumulated Time: {}", self.accumulated_time.elapsed().as_secs_f32());
+            {
+                let mut lock = self.alpha_draw.lock().unwrap();
+                let acc_time = self.accumulated_time.elapsed().as_secs_f32() * 24f32;
+                if acc_time <= 1.0f32 {
+                    *lock = acc_time;
+                } else {
+                    *lock = acc_time - 1.0f32;
+                }
+            }
+            //self.alpha_draw = self. accumulated_time.elapsed().as_secs_f64() * 24f64;
+            // println!("Alpha draw: {}", self.accumulated_time.elapsed().as_secs_f64() / (1f64 / 24f64));
             if debug::PRINT_TIME { println!("Total time: {}", self.time.elapsed().as_secs_f64()); }
             while self.accumulated_time.elapsed() >= Duration::from_secs_f64(1f64 / 24f64) {
                 if debug::PRINT_FIXED_FRAME_COUNT { 
                     println!("Fixed FPS Count: {}", self.fixed_count); 
                 }
-                self.count += 1;
+                self.fixed_count += 1;
                 self.accumulated_time = Instant::now();
+
+
+                // obj.state.rotation = Quat::from_rotation_z(self.time.elapsed().as_secs_f32() as f32 * 0.5f32);
+            
                 
                 self.step();
-                // count += 1;
-                // if count > 48 {
-                //     panic!("Expected panic!");
-                //     // count = 0;
-                //     // if let Some(sender) = self.send_to_render.as_mut() {
-                //     //     _ = sender.send(GameToRenMsg::ResetAllTextures);
-                //     // }
-                // }
             }
             if debug::PRINT_FPS {
                 println!("FPS: {}", 1f32 / now.elapsed().as_secs_f32());
@@ -187,7 +205,7 @@ impl GameManager {
                 .name("Server Network".to_string())
                 .spawn(move || {
                     net::server::Server::run(
-                        name, 
+                        name,
                         net_send_to_game,
                         net_receive_from_game
                     ).unwrap();
@@ -196,15 +214,14 @@ impl GameManager {
             net_thread = std::thread::Builder::new()
                 .name("Client Network".to_string())
                 .spawn(move || {
-                net::client::Client::run(
-                    name, 
-                    addr,
-                    net_send_to_game,
-                    net_receive_from_game
-                ).unwrap();
+                    net::client::Client::run(
+                        name, 
+                        addr,
+                        net_send_to_game,
+                        net_receive_from_game
+                    ).unwrap();
                 }).expect("Failed to spawn net thread");
         }
-        // self.net_thread = Some(net_thread);
         (net_thread, game_receive_from_net, game_send_to_net)
     }
     fn read_from_network_thread(&mut self, msg: NetToGameMsg) {
@@ -253,9 +270,13 @@ impl GameManager {
             println!("Net thread is gone!");
         }
 
+
+
         for (_id, obj) in &mut self.game_objects.write().unwrap().iter_mut() {
             obj.fixed_update();
-            // println!("Obj at pos {} has {}", obj.state.position, obj.state.texture);
+            obj.state.rotation = Quat::from_rotation_z(self.count as f32 / 10000f32);
+            obj.state.rotation = Quat::from_rotation_x(self.count as f32 / 10000f32);
+            // println!("Obj rot: {}", obj.state.rotation.clone());
         }
     }
     pub fn create_game_object(
@@ -266,8 +287,11 @@ impl GameManager {
         let state = ObjectState {
             id: 0,
             name: "Placeholder".into(),
+            prev_position: position,
             position: position,
+            velocity: Vec3::ZERO,
             scale: Vec3::ONE,
+            prev_rotation: Quat::IDENTITY,
             rotation: Quat::IDENTITY,
             texture: texture_path.to_string(),
             children: None,

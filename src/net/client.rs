@@ -18,7 +18,7 @@ impl Client {
         println!("Starting client!");
         let mut err_msg = "Failed to connect to address ".to_owned();
         err_msg.push_str(&addr);
-        let stream = TcpStream::connect(addr.clone())?;
+        let stream = TcpStream::connect(&addr)?;
         Self {
             name: name.clone(),
             addr: addr.clone(),
@@ -91,15 +91,20 @@ impl Client {
                 println!("Recreating objects from sync");
                 let mut objects = Vec::<ObjectState>::new();
                 for _ in 0..p.read_u32() {
-                    let state =  ObjectState {
+                    let mut state =  ObjectState {
                         id: 0,
                         name: p.read_string(),
+                        prev_position: Vec3::ZERO,
                         position: Vec3::new(p.read_f32(), p.read_f32(), p.read_f32()),
+                        velocity: Vec3::ZERO,
                         scale: Vec3::new(p.read_f32(), p.read_f32(), p.read_f32()),
+                        prev_rotation: Quat::IDENTITY,
                         rotation: Quat::from_xyzw(p.read_f32(), p.read_f32(), p.read_f32(), p.read_f32()),
                         texture: p.read_string(),
                         children: None,
                     };
+                    state.prev_position = state.position;
+                    state.prev_rotation = state.rotation;
                     objects.push(state);
                 }
                 println!("There are {} objects", objects.len());

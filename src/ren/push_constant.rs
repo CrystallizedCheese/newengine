@@ -1,5 +1,5 @@
 use ash::vk;
-use glam::{Quat, Vec3};
+use glam::{Quat};
 
 #[allow(unused)]
 #[repr(C)]
@@ -16,8 +16,6 @@ impl PushConstants {
                     rotation, 
                     pos
                 ),
-                // glam::Mat4::from_translation(Vec3::new(pos.x, pos.y, 0.0)) *
-                // glam::Mat4::from_scale(Vec3::new(500.0, 500.0, 1.0)),
             texture_index: tex_index,
         }
     }
